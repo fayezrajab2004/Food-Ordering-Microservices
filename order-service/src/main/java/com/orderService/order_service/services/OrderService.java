@@ -7,6 +7,7 @@ import com.orderService.order_service.vo.ResponseTemplateVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.kafka.core.KafkaTemplate; 
 
 @Service
 public class OrderService {
@@ -16,6 +17,10 @@ public class OrderService {
 
     @Autowired
     private RestTemplate restTemplate;
+
+    // 2. تعريف أداة الإرسال الخاصة بكافكا
+    @Autowired
+    private KafkaTemplate<String, String> kafkaTemplate;
 
     public ResponseTemplateVO saveOrderWithPayment(Order order) {
         // 1. حفظ الطلب في البداية كـ "قيد الانتظار"
@@ -36,7 +41,7 @@ public class OrderService {
                 PaymentVO.class
         );
 
-        // 4. تحديث حالة الطلب بناءً على رد خدمة الدفع
+        // 4. تحديث حالة الطلب بناء على رد خدمة الدفع
         if (paymentResponse != null && "SUCCESS".equals(paymentResponse.getPaymentStatus())) {
             savedOrder.setStatus("CONFIRMED");
         } else {
@@ -44,7 +49,14 @@ public class OrderService {
         }
         orderRepository.save(savedOrder);
 
-        // 5. تجهيز الرد النهائي ليظهر للعميل
+// 5. إرسال الحدث إلى Kafka (فقط إذا تم تأكيد الطلب والدفع)
+        if ("CONFIRMED".equals(savedOrder.getStatus())) {
+            String message = "Order #" + savedOrder.getId() + " has been confirmed and is ready for delivery!";
+            kafkaTemplate.send("OrderConfirmed", message);
+            System.out.println("Event successfully sent to Kafka: " + message);
+        }
+
+        // 6. تجهيز الرد النهائي ليظهر للعميل
         ResponseTemplateVO vo = new ResponseTemplateVO();
         vo.setOrder(savedOrder);
         vo.setPaymentResponse(paymentResponse);
